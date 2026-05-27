@@ -1,0 +1,17 @@
+### Go ###
+cmd/*/__debug_bin*
+
+### NodeJS ###
+clients/*/.vite/
+clients/*/node_modules/
+clients/*/dist/
+
+### IDEs ###
+.idea/
+
+### Environment Files ###
+.env
+.env.*
+.env.local
+.env.*.local
+!.env.example
