@@ -1,7 +1,12 @@
 import { useState } from "react";
 import urlShortenerPublicApiHttpClient from "../../httpClients/urlShortenerPublicApiHttpClient";
+import type { CreateShortLinkResponse } from "../../types/httpClients/urlShortenerPublicApiHttpClient";
 
-export default function UrlForm() {
+interface HistoryListProps {
+  onShortLinkCreated: (shortLink: CreateShortLinkResponse) => void;
+}
+
+export default function UrlForm({ onShortLinkCreated }: HistoryListProps) {
 
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
@@ -24,6 +29,7 @@ export default function UrlForm() {
 
     try {
       const result = await urlShortenerPublicApiHttpClient.createShortLink({ url: url });
+      onShortLinkCreated(result);
       setUrl('');
     } catch (err) {
       setError('Failed to generate short URL. Please try again.');
