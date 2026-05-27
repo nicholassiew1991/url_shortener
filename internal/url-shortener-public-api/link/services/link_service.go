@@ -1,12 +1,19 @@
 package services
 
 import (
+	"errors"
+
 	"github.com/nicholassiew1991/url-shortener/internal/url-shortener-public-api/link/repositories"
 	"github.com/nicholassiew1991/url-shortener/internal/url-shortener-public-api/link/repositories/entities"
 	"github.com/nicholassiew1991/url-shortener/internal/url-shortener-public-api/link/services/linkcodegenerators"
 )
 
+var (
+	ErrorLinkNotFound = errors.New("Link Not Found")
+)
+
 type LinkService interface {
+	GetOriginalUrl(code string) (string, error)
 	Create(url string) (*entities.Link, error)
 }
 
@@ -17,6 +24,14 @@ type defaultLinkService struct {
 func NewLinkSerice(linkRepository repositories.LinkRepository) LinkService {
 	return &defaultLinkService{
 		linkRepository: linkRepository,
+	}
+}
+
+func (s *defaultLinkService) GetOriginalUrl(code string) (string, error) {
+	if link := s.linkRepository.FindByCode(code); link != nil {
+		return link.Url, nil
+	} else {
+		return "", ErrorLinkNotFound
 	}
 }
 

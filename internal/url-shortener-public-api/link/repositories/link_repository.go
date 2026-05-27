@@ -7,6 +7,7 @@ import (
 )
 
 type LinkRepository interface {
+	FindByCode(code string) *entities.Link
 	CreateLink(link *entities.Link) (*entities.Link, error)
 }
 
@@ -18,6 +19,19 @@ func NewLinkRepository(db *sql.DB) LinkRepository {
 	return &defaultLinkRepository{
 		db: db,
 	}
+}
+
+func (r *defaultLinkRepository) FindByCode(code string) *entities.Link {
+
+	sql := "SELECT id, code, url, created_datetime FROM links WHERE code=$1"
+
+	link := &entities.Link{}
+
+	if err := r.db.QueryRow(sql, code).Scan(&link.Id, &link.Code, &link.Url, &link.CreatedDateTime); err != nil {
+		return nil
+	}
+
+	return link
 }
 
 func (r *defaultLinkRepository) CreateLink(link *entities.Link) (*entities.Link, error) {

@@ -24,5 +24,6 @@ func ConfigureModule(router gin.IRouter, configurations configuration.Configurat
 	linkRepository := repositories.NewLinkRepository(db)
 	linkService := services.NewLinkSerice(linkRepository)
 
+	router.GET("/:code", handlers.Redirect(linkService))
 	router.POST("/api/v1/links", handlers.CreateLinkHandler(linkService))
 }
