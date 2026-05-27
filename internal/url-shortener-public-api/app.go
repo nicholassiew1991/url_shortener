@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/nicholassiew1991/url-shortener/internal/shared/constants"
+	"github.com/nicholassiew1991/url-shortener/internal/url-shortener-public-api/link"
 	"github.com/nicholassiew1991/url-shortener/pkg/configuration"
 	"github.com/nicholassiew1991/url-shortener/pkg/database/sql"
 )
@@ -43,7 +44,7 @@ func (app *Application) Start() (err error) {
 }
 
 func (app *Application) configureModules() {
-
+	link.ConfigureModule(app.engine, app.Configuration, app.DbConnectionManager)
 }
 
 func configureAppConfiguration(envFilePath string) (configurations configuration.Configuration) {
