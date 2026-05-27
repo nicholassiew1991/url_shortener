@@ -1,3 +1,5 @@
+import UrlForm from "../../components/home/UrlForm";
+
 export default function Home() {
   return (
     <>
@@ -6,6 +8,7 @@ export default function Home() {
           Url Shortener
         </h1>
       </div>
+      <UrlForm />
     </>
   )
 }
