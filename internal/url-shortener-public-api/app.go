@@ -1,8 +1,14 @@
 package publicapi
 
 import (
+	"context"
+	"errors"
 	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nicholassiew1991/url-shortener/internal/shared/constants"
@@ -40,7 +46,33 @@ func Initialize(envFilePath string) *Application {
 }
 
 func (app *Application) Start() (err error) {
-	return app.engine.Run()
+
+	srv := &http.Server{
+		Addr:    ":8080",
+		Handler: app.engine,
+	}
+
+	go func() {
+		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			app.Logger.Error("Failed to start Url Shortener API server.", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	app.Logger.Info("Received termination signal. Stop receiving new requests.")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(ctx); err != nil {
+		app.Logger.Error("Failed to shutdown gracefully. Terminating application.", "error", err)
+	}
+
+	return nil
 }
 
 func (app *Application) configureModules() {
