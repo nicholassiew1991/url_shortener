@@ -1,6 +1,7 @@
 package link
 
 import (
+	"context"
 	gosql "database/sql"
 
 	"github.com/gin-gonic/gin"
@@ -10,9 +11,16 @@ import (
 	"github.com/nicholassiew1991/url-shortener/internal/url-shortener-public-api/link/services"
 	"github.com/nicholassiew1991/url-shortener/pkg/configuration"
 	"github.com/nicholassiew1991/url-shortener/pkg/database/sql"
+	"github.com/nicholassiew1991/url-shortener/pkg/module"
 )
 
-func ConfigureModule(router gin.IRouter, configurations configuration.Configuration, dbConnectionManager sql.DbConnectionManager) {
+type linkModule struct{}
+
+func NewLinkModule() module.Module {
+	return &linkModule{}
+}
+
+func (m *linkModule) Configure(router gin.IRouter, config configuration.Configuration, dbConnectionManager sql.DbConnectionManager) {
 
 	var db *gosql.DB
 	var err error
@@ -26,4 +34,9 @@ func ConfigureModule(router gin.IRouter, configurations configuration.Configurat
 
 	router.GET("/:code", handlers.Redirect(linkService))
 	router.POST("/api/v1/links", handlers.CreateLinkHandler(linkService))
+
+}
+
+func (m *linkModule) Dispose(ctx context.Context) error {
+	return nil
 }

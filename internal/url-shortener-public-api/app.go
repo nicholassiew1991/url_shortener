@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"reflect"
+	"sync"
 	"syscall"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/nicholassiew1991/url-shortener/internal/url-shortener-public-api/link"
 	"github.com/nicholassiew1991/url-shortener/pkg/configuration"
 	"github.com/nicholassiew1991/url-shortener/pkg/database/sql"
+	"github.com/nicholassiew1991/url-shortener/pkg/module"
 )
 
 type Application struct {
@@ -22,6 +25,7 @@ type Application struct {
 	Configuration       configuration.Configuration
 	DbConnectionManager sql.DbConnectionManager
 	Logger              *slog.Logger
+	modules             []module.Module
 }
 
 func Initialize(envFilePath string) *Application {
@@ -63,20 +67,58 @@ func (app *Application) Start() (err error) {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
-	app.Logger.Info("Received termination signal. Stop receiving new requests.")
+	app.Logger.Info("Received termination signal.")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	if err := srv.Shutdown(ctx); err != nil {
-		app.Logger.Error("Failed to shutdown gracefully. Terminating application.", "error", err)
+	shutdownWg := &sync.WaitGroup{}
+
+	shutdownWg.Go(func() {
+		app.Logger.Info("Shutting down server. Stop receiving new requests.")
+		if err := srv.Shutdown(ctx); err != nil {
+			app.Logger.Error("Failed to shutdown gracefully. Terminating application.", "error", err)
+		}
+	})
+
+	for _, module := range app.modules {
+		shutdownWg.Go(func() {
+			app.Logger.Info("Start disposing module.", "type", reflect.TypeOf(module))
+			if err := module.Dispose(ctx); err != nil {
+				app.Logger.Error("Failed to dispose module", "type", reflect.TypeOf(module), "error", err)
+			}
+		})
+	}
+
+	shutdownWgDone := make(chan struct{})
+	go func() {
+		app.Logger.Info("Waiting Shutdown WorkGroup")
+		shutdownWg.Wait()
+		app.Logger.Info("Shutdown WorkGroup Finished")
+		close(shutdownWgDone)
+	}()
+
+	select {
+	case <-shutdownWgDone:
+		app.Logger.Info("Server shutdown successfully")
+	case <-ctx.Done():
+		app.Logger.Info("Shutdown server timeout.", "error", ctx.Err())
 	}
 
 	return nil
 }
 
 func (app *Application) configureModules() {
-	link.ConfigureModule(app.engine, app.Configuration, app.DbConnectionManager)
+
+	app.modules = append(
+		app.modules,
+		link.NewLinkModule(),
+	)
+
+	for _, module := range app.modules {
+		module.Configure(app.engine, app.Configuration, app.DbConnectionManager)
+	}
+
 }
 
 func configureAppConfiguration(envFilePath string) (configurations configuration.Configuration) {
