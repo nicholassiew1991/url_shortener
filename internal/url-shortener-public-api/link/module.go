@@ -3,6 +3,8 @@ package link
 import (
 	"context"
 	gosql "database/sql"
+	"log/slog"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nicholassiew1991/url-shortener/internal/shared/constants"
@@ -14,13 +16,17 @@ import (
 	"github.com/nicholassiew1991/url-shortener/pkg/module"
 )
 
-type linkModule struct{}
-
-func NewLinkModule() module.Module {
-	return &linkModule{}
+type linkModule struct {
+	wgRedirectRecord sync.WaitGroup
 }
 
-func (m *linkModule) Configure(router gin.IRouter, config configuration.Configuration, dbConnectionManager sql.DbConnectionManager) {
+func NewLinkModule() module.Module {
+	return &linkModule{
+		wgRedirectRecord: sync.WaitGroup{},
+	}
+}
+
+func (m *linkModule) Configure(router gin.IRouter, config configuration.Configuration, dbConnectionManager sql.DbConnectionManager, logger *slog.Logger) {
 
 	var db *gosql.DB
 	var err error
@@ -30,7 +36,8 @@ func (m *linkModule) Configure(router gin.IRouter, config configuration.Configur
 	}
 
 	linkRepository := repositories.NewLinkRepository(db)
-	linkService := services.NewLinkSerice(linkRepository)
+	redirectRecordRepository := repositories.NewRedirectRecordRepository(db)
+	linkService := services.NewLinkSerice(linkRepository, redirectRecordRepository, &m.wgRedirectRecord, logger)
 
 	router.GET("/:code", handlers.Redirect(linkService))
 	router.POST("/api/v1/links", handlers.CreateLinkHandler(linkService))
@@ -38,5 +45,6 @@ func (m *linkModule) Configure(router gin.IRouter, config configuration.Configur
 }
 
 func (m *linkModule) Dispose(ctx context.Context) error {
+	m.wgRedirectRecord.Wait()
 	return nil
 }

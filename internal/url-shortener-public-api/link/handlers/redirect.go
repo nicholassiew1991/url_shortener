@@ -9,9 +9,11 @@ import (
 
 func Redirect(linkService services.LinkService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if url, err := linkService.GetOriginalUrl(c.Param("code")); err != nil {
+		code := c.Param("code")
+		if url, err := linkService.GetOriginalUrl(code); err != nil {
 			c.Status(http.StatusNotFound)
 		} else {
+			linkService.CreateRedirectRecord(code, c.Request.Header, c.Request.URL.Query())
 			c.Redirect(http.StatusFound, url)
 		}
 	}

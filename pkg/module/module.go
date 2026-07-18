@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nicholassiew1991/url-shortener/pkg/configuration"
@@ -9,7 +10,7 @@ import (
 )
 
 type Module interface {
-	Configure(router gin.IRouter, config configuration.Configuration, dbConnectionManager sql.DbConnectionManager)
+	Configure(router gin.IRouter, config configuration.Configuration, dbConnectionManager sql.DbConnectionManager, logger *slog.Logger)
 
 	Dispose(ctx context.Context) error
 }

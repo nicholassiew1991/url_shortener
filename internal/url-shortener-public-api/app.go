@@ -57,6 +57,7 @@ func (app *Application) Start() (err error) {
 	}
 
 	go func() {
+		app.Logger.Info("Staring Url Shortner API Server...")
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			app.Logger.Error("Failed to start Url Shortener API server.", "error", err)
 			os.Exit(1)
@@ -116,7 +117,7 @@ func (app *Application) configureModules() {
 	)
 
 	for _, module := range app.modules {
-		module.Configure(app.engine, app.Configuration, app.DbConnectionManager)
+		module.Configure(app.engine, app.Configuration, app.DbConnectionManager, app.Logger)
 	}
 
 }
