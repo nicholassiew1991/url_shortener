@@ -2,16 +2,14 @@ package publicapi
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"reflect"
-	"sync"
 	"syscall"
 	"time"
 
+	"github.com/gin-contrib/graceful"
 	"github.com/gin-gonic/gin"
 	"github.com/nicholassiew1991/url-shortener/internal/shared/constants"
 	"github.com/nicholassiew1991/url-shortener/internal/url-shortener-public-api/link"
@@ -21,7 +19,7 @@ import (
 )
 
 type Application struct {
-	engine              *gin.Engine
+	router              *graceful.Graceful
 	Configuration       configuration.Configuration
 	DbConnectionManager sql.DbConnectionManager
 	Logger              *slog.Logger
@@ -30,15 +28,27 @@ type Application struct {
 
 func Initialize(envFilePath string) *Application {
 
+	var app *Application
+
 	logger := configureLogger()
 	configurations := configureAppConfiguration(envFilePath)
 	dbConnectionManager := configureDbConnectionManager(configurations)
 
-	engine := gin.New()
-	engine.Use(gin.Logger(), gin.Recovery())
+	router, _ := graceful.Default(
+		graceful.WithShutdownTimeout(30*time.Second),
+		graceful.WithAfterShutdown(func(ctx context.Context) error {
+			logger.Info("Start Disposing Modules...")
+			for _, module := range app.modules {
+				if err := module.Dispose(ctx); err != nil {
+					logger.Error("Failed to dispose module", "type", reflect.TypeOf(module), "error", err)
+				}
+			}
+			return nil
+		}),
+	)
 
-	app := &Application{
-		engine:              engine,
+	app = &Application{
+		router:              router,
 		Configuration:       configurations,
 		DbConnectionManager: dbConnectionManager,
 		Logger:              logger,
@@ -51,59 +61,20 @@ func Initialize(envFilePath string) *Application {
 
 func (app *Application) Start() (err error) {
 
-	srv := &http.Server{
-		Addr:    ":8080",
-		Handler: app.engine,
-	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
 	go func() {
-		app.Logger.Info("Staring Url Shortner API Server...")
-		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-			app.Logger.Error("Failed to start Url Shortener API server.", "error", err)
-			os.Exit(1)
+		if err := app.router.RunWithContext(context.Background()); err != nil && err != context.Canceled {
+			panic(err)
 		}
 	}()
 
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	<-ctx.Done()
+	app.Logger.Info("Shutdown signal received, starting graceful shutdown...")
 
-	app.Logger.Info("Received termination signal.")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	shutdownWg := &sync.WaitGroup{}
-
-	shutdownWg.Go(func() {
-		app.Logger.Info("Shutting down server. Stop receiving new requests.")
-		if err := srv.Shutdown(ctx); err != nil {
-			app.Logger.Error("Failed to shutdown gracefully. Terminating application.", "error", err)
-		}
-	})
-
-	for _, module := range app.modules {
-		shutdownWg.Go(func() {
-			app.Logger.Info("Start disposing module.", "type", reflect.TypeOf(module))
-			if err := module.Dispose(ctx); err != nil {
-				app.Logger.Error("Failed to dispose module", "type", reflect.TypeOf(module), "error", err)
-			}
-		})
-	}
-
-	shutdownWgDone := make(chan struct{})
-	go func() {
-		app.Logger.Info("Waiting Shutdown WorkGroup")
-		shutdownWg.Wait()
-		app.Logger.Info("Shutdown WorkGroup Finished")
-		close(shutdownWgDone)
-	}()
-
-	select {
-	case <-shutdownWgDone:
-		app.Logger.Info("Server shutdown successfully")
-	case <-ctx.Done():
-		app.Logger.Info("Shutdown server timeout.", "error", ctx.Err())
+	if err := app.router.Shutdown(context.Background()); err != nil {
+		app.Logger.Error("Error during shutdown", "error", err)
 	}
 
 	return nil
@@ -117,7 +88,7 @@ func (app *Application) configureModules() {
 	)
 
 	for _, module := range app.modules {
-		module.Configure(app.engine, app.Configuration, app.DbConnectionManager, app.Logger)
+		module.Configure(app.router, app.Configuration, app.DbConnectionManager, app.Logger)
 	}
 
 }
