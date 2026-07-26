@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/gin-contrib/graceful"
+	ginslog "github.com/gin-contrib/slog"
 	"github.com/gin-gonic/gin"
 	"github.com/nicholassiew1991/url-shortener/internal/shared/constants"
 	"github.com/nicholassiew1991/url-shortener/internal/url-shortener-public-api/link"
 	"github.com/nicholassiew1991/url-shortener/pkg/configuration"
+	"github.com/nicholassiew1991/url-shortener/pkg/ctxutil"
 	"github.com/nicholassiew1991/url-shortener/pkg/database/sql"
 	"github.com/nicholassiew1991/url-shortener/pkg/module"
 )
@@ -26,11 +28,16 @@ type Application struct {
 	modules             []module.Module
 }
 
+var logger *slog.Logger
+
+func init() {
+	logger = configureLogger()
+}
+
 func Initialize(envFilePath string) *Application {
 
 	var app *Application
 
-	logger := configureLogger()
 	configurations := configureAppConfiguration(envFilePath)
 	dbConnectionManager := configureDbConnectionManager(configurations)
 
@@ -46,6 +53,22 @@ func Initialize(envFilePath string) *Application {
 			return nil
 		}),
 	)
+
+	router.Use(ginslog.SetLogger(
+		ginslog.WithLogger(func(c *gin.Context, l *slog.Logger) *slog.Logger {
+			return logger
+		}),
+		ginslog.WithUTC(true),
+		ginslog.WithDefaultLevel(slog.LevelInfo),
+		ginslog.WithClientErrorLevel(slog.LevelError),
+		ginslog.WithServerErrorLevel(slog.LevelError),
+	))
+
+	router.Use(func(c *gin.Context) {
+		ctx := ctxutil.WithLogger(c.Request.Context(), ginslog.Get(c))
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
 
 	app = &Application{
 		router:              router,
@@ -126,18 +149,16 @@ func configureDbConnectionManager(configurations configuration.Configuration) (m
 func configureLogger() *slog.Logger {
 
 	handlerOpt := &slog.HandlerOptions{
-		Level:     slog.LevelInfo,
-		AddSource: true,
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{
+					Key:   a.Key,
+					Value: slog.TimeValue(a.Value.Time().UTC()),
+				}
+			}
+			return a
+		},
 	}
 
-	var handler slog.Handler
-
-	if gin.Mode() != gin.ReleaseMode {
-		handlerOpt.Level = slog.LevelDebug
-		handler = slog.NewTextHandler(os.Stdout, handlerOpt)
-	} else {
-		handler = slog.NewJSONHandler(os.Stdout, handlerOpt)
-	}
-
-	return slog.New(handler)
+	return slog.New(slog.NewTextHandler(os.Stdout, handlerOpt))
 }
